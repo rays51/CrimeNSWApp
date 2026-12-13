@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Interactive NSW recorded crime dashboard for the Community Restorative Centre (CRC).">
+  <title>CRC — NSW Recorded Crime Dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">CRC</div>
+        <div>
+          <h1>Community Restorative Centre</h1>
+          <p class="header-subtitle">NSW recorded crime — trends &amp; offence breakdown</p>
+        </div>
+      </div>
+      <p class="source-pill" id="sourceMeta">Loading source information…</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Loading state -->
+    <section class="state-card" id="loadingState" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <h2>Loading crime data</h2>
+      <p id="loadStatus">Connecting to the published Google Sheet…</p>
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-fill" id="loadProgressFill"></div>
+      </div>
+      <p class="state-hint">Downloaded and parsed rows will appear here. The sheet is unpivoted from wide monthly columns into long format in your browser.</p>
+    </section>
+
+    <!-- Error state -->
+    <section class="state-card error-card" id="errorState" hidden>
+      <h2>We couldn’t load the data</h2>
+      <p id="errorMessage">Something went wrong while fetching the CSV.</p>
+      <button type="button" class="btn btn-primary" id="retryBtn">Try again</button>
+      <details class="error-details">
+        <summary>Technical details</summary>
+        <pre id="errorDetail"></pre>
+      </details>
+      <p class="state-hint">If this persists, check the CSV URL at the top of <code>script.js</code> and confirm the Google Sheet is still published.</p>
+    </section>
+
+    <!-- App -->
+    <div id="app" hidden>
+      <div class="notice" id="dataNotice" hidden>
+        <strong>Source shape:</strong> <span id="dataNoticeText"></span>
+      </div>
+
+      <section class="card controls-card" aria-label="Dashboard filters">
+        <div class="controls-grid">
+          <div class="control">
+            <label for="dateFrom">From month</label>
+            <select id="dateFrom"></select>
+          </div>
+          <div class="control">
+            <label for="dateTo">To month</label>
+            <select id="dateTo"></select>
+          </div>
+          <div class="control">
+            <label for="datePreset">Compare periods</label>
+            <select id="datePreset">
+              <option value="custom">Custom range</option>
+              <option value="all" selected>All available time</option>
+              <option value="last5">Last 5 years</option>
+              <option value="last10">Last 10 years</option>
+              <option value="preCovid">Pre-COVID (Jan 2015 – Feb 2020)</option>
+              <option value="postCovid">Post-COVID (Mar 2020 – latest)</option>
+            </select>
+          </div>
+          <div class="control" id="regionFilterWrap" hidden>
+            <label id="regionFilterLabel" for="regionBtn">Region (SA4)</label>
+            <div class="multi-select" id="regionMultiSelect">
+              <button type="button" class="select-button" id="regionBtn" aria-haspopup="true" aria-expanded="false">
+                <span id="regionBtnLabel">All regions</span><span aria-hidden="true">▾</span>
+              </button>
+              <div class="multi-panel" id="regionPanel" hidden>
+                <input type="search" id="regionSearch" placeholder="Search regions…" aria-label="Search regions">
+                <div class="multi-actions">
+                  <button type="button" class="link-btn" id="regionSelectAll">All</button>
+                  <button type="button" class="link-btn" id="regionSelectNone">None</button>
+                </div>
+                <div class="region-list" id="regionList"></div>
+              </div>
+            </div>
+          </div>
+          <div class="control">
+            <label for="categorySelect">Offence category</label>
+            <select id="categorySelect"></select>
+          </div>
+          <div class="control">
+            <label for="subcategorySelect">Subcategory</label>
+            <select id="subcategorySelect"></select>
+          </div>
+          <div class="control control-reset">
+            <span class="control-spacer" aria-hidden="true"></span>
+            <button type="button" class="btn btn-outline" id="resetBtn">Reset all filters</button>
+          </div>
+        </div>
+        <div class="filter-chips" id="filterChips" aria-live="polite"></div>
+      </section>
+
+      <section class="kpi-grid" aria-label="Key figures for the current filters">
+        <article class="card kpi-card">
+          <p class="kpi-label">Total incidents</p>
+          <p class="kpi-value" id="kpiTotal">—</p>
+          <p class="kpi-sub" id="kpiTotalSub">—</p>
+        </article>
+        <article class="card kpi-card">
+          <p class="kpi-label" id="kpiSecondLabel">Top region</p>
+          <p class="kpi-value kpi-value-sm" id="kpiSecondValue">—</p>
+          <p class="kpi-sub" id="kpiSecondSub">—</p>
+        </article>
+        <article class="card kpi-card">
+          <p class="kpi-label">Top offence category</p>
+          <p class="kpi-value kpi-value-sm" id="kpiTopOffence">—</p>
+          <p class="kpi-sub" id="kpiTopOffenceSub">—</p>
+        </article>
+      </section>
+
+      <p class="insight-strip" id="insightText" aria-live="polite"></p>
+
+      <div class="dashboard-grid">
+        <section class="card chart-card span-5" id="hotspotsCard" hidden>
+          <div class="card-head">
+            <div>
+              <h2 id="hotspotsTitle">Regional Hotspots</h2>
+              <p class="card-sub" id="hotspotsSub">Total incidents by SA4 · click a bar to filter the trends and breakdown · click again to clear</p>
+            </div>
+          </div>
+          <div class="chart" id="hotspotsChart" role="img" aria-label="Horizontal bar chart of total incidents by region"></div>
+          <div class="chart-empty" id="hotspotsEmpty" hidden>No incidents match the current filters.</div>
+        </section>
+
+        <section class="card chart-card span-5" id="topCatsCard" hidden>
+          <div class="card-head">
+            <div>
+              <h2>Top Offence Categories</h2>
+              <p class="card-sub">Largest categories in the selected period · click a bar to filter the other views · click again to clear</p>
+            </div>
+          </div>
+          <div class="chart" id="topCatsChart" role="img" aria-label="Horizontal bar chart of the largest offence categories"></div>
+          <div class="chart-empty" id="topCatsEmpty" hidden>No incidents match the current filters.</div>
+        </section>
+
+        <section class="card chart-card span-7" id="trendCard">
+          <div class="card-head">
+            <div>
+              <h2>Long-term Trends</h2>
+              <p class="card-sub" id="trendSub">Incident counts by month</p>
+            </div>
+            <div class="segmented" role="group" aria-label="Trend granularity">
+              <button type="button" id="trendMonthlyBtn" class="segmented-btn active" aria-pressed="true">Monthly</button>
+              <button type="button" id="trendYearlyBtn" class="segmented-btn" aria-pressed="false">Yearly</button>
+            </div>
+          </div>
+          <div class="chart" id="trendChart" role="img" aria-label="Line chart of incident counts over time"></div>
+          <div class="chart-empty" id="trendEmpty" hidden>No incidents match the current filters.</div>
+        </section>
+
+        <section class="card chart-card span-7" id="breakdownCard">
+          <div class="card-head">
+            <div>
+              <h2 id="breakdownTitle">Offence Breakdown</h2>
+              <p class="card-sub" id="breakdownSub">Total incidents by offence category · click a category to see its subcategory split</p>
+            </div>
+            <button type="button" class="btn btn-outline btn-small" id="breakdownBackBtn" hidden>← Back to categories</button>
+          </div>
+          <div class="chart chart-tall" id="breakdownChart" role="img" aria-label="Treemap of incidents by offence category"></div>
+          <div class="chart-empty" id="breakdownEmpty" hidden>No incidents match the current filters.</div>
+        </section>
+
+        <section class="card span-5 detail-card" id="detailCard">
+          <div class="card-head">
+            <div>
+              <h2 id="detailTitle">Details</h2>
+              <p class="card-sub" id="detailSub">Leading subcategories in the current view</p>
+            </div>
+          </div>
+          <div id="detailContent"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p><strong>Source:</strong> NSW recorded crime data published via Google Sheets — <a href="https://docs.google.com/spreadsheets/d/e/2PACX-1vQt--K3B7VsycoQ7f_uKoKqjjDmW_mRJkEtD3ou733jd8nJMyOdJBVPQt0X6KVDgncFUqoFKLUnHbzb/pubhtml" target="_blank" rel="noopener noreferrer">view the published sheet</a>. <span id="coverageNote"></span></p>
+      <p>Figures are <strong>incident counts, not population-adjusted rates</strong>: larger populations will naturally record more incidents. Do not infer causation from these charts. Monthly columns headed with a two-digit year (e.g. “Apr-23”) and full years (e.g. “Jan 1995”) are both parsed; non-month columns such as population snapshots are ignored.</p>
+      <p>Built for the Community Restorative Centre (CRC) — statically hosted, no build step.</p>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js" defer></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+  <script src="script.js" defer></script>
+</body>
+</html>
